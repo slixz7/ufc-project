@@ -10,7 +10,7 @@ Usage (run it on your own PC, with DATABASE_URL set in that window)
     py pipeline/import_saved_pages.py                    # does it
     py pipeline/import_saved_pages.py --dir D:\\ufc\\pages  # another folder
 
-What to save from your own browser, for each new card (File > Save page as, type "Webpage, HTML only"):
+What to save from your own browser, for each new card (Ctrl+S, "Save as type": Webpage, Complete. NOT "HTML only": Chrome leaves out the line that says which page it is):
     1. the event page, 2. every fight page on it, 3. a fighter page only for a fighter who is not in the database yet (the report lists them).
 
 Rules it keeps, and why
@@ -133,14 +133,14 @@ def read_db(engine, compare_ids=()) -> DbView:
 
 # ---------------------------------------------------------------------------------------------- building rows
 def build_rows(bout: dict, fight: dict, event: dict, db: DbView, fighter_pages: dict) -> tuple[dict, list[dict]]:
-    """One fights row and two fighter_fights rows (side 1 is the fighter the fight page lists first). A fighter already in the database keeps the
+    """One fights row and two fighter_fights rows (side 1 is the winner, as in the stored data; the project picks which fighter is "A" later, from a hash of the fight's URL). A fighter already in the database keeps the
     URL, the spelling of the name and the bio stored for them; a new fighter takes them from the fighter page."""
     fid = fight["fight_id"]
     fight_url = f"{db.fight_base}/fight-details/{fid}"
     frow = {"fight_url": fight_url, "event_date": event["date"], "event_name": event["name"], "weight_class": bout["weight_class"],
             "title_fight": bool(bout["title"] or fight["title"]), "num_rounds": float(fight["num_rounds"]), "result": fight["method"],
             "finish_round": fight["round"], "finish_time": fight["time"]}
-    persons = fight["persons"]
+    persons = sorted(fight["persons"], key=lambda x: x["status"] != "W")      # winner first: in the stored data side 1 is the winner (the raw data lists the winner first)
     rows = []
     for i, person in enumerate(persons):
         mine, theirs = fight["stats"][person["id"]], fight["stats"][persons[1 - i]["id"]]
@@ -181,12 +181,12 @@ def compare_existing(bout: dict, fight: dict, event: dict, db: DbView, fighter_p
         return ["not compared (the stored rows could not be read)"]
     frow, rows = build_rows(bout, fight, event, db, fighter_pages)
     diffs = [f"{c}: stored {stored.get(c)!r}, page {frow[c]!r}" for c in COMPARE_FIGHT if not same(stored.get(c), frow[c])]
-    for person, row in zip(fight["persons"], rows):
-        s = db.existing_ff.get((fid, person["id"]))
+    for row in rows:
+        s = db.existing_ff.get((fid, _id(row["fighter_url"])))
         if s is None:
-            diffs.append(f"{person['name']}: no stored fighter row")
+            diffs.append(f"{row['fighter_name']}: no stored fighter row")
             continue
-        diffs += [f"{person['name']} {c}: stored {s.get(c)!r}, page {row[c]!r}" for c in COMPARE_FF if not same(s.get(c), row[c])]
+        diffs += [f"{row['fighter_name']} {c}: stored {s.get(c)!r}, page {row[c]!r}" for c in COMPARE_FF if not same(s.get(c), row[c])]
     return diffs
 
 

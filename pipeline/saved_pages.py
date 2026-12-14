@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-saved_pages.py - read ufcstats.com pages that you saved yourself from your own browser (Ctrl+S, "Webpage, HTML only").
+saved_pages.py - read ufcstats.com pages that you saved yourself from your own browser (Ctrl+S, "Save as type": Webpage, Complete).
 
 Nothing in this file touches the network: it only reads files you already saved. It is the reader half of import_saved_pages.py.
 
@@ -13,7 +13,7 @@ Three kinds of page are read:
     fighter page  one per fighter, and only needed for a fighter who is not in the database yet: height, reach, stance, date of birth
 
 Each saved page starts with a comment "saved from url=(...)https://www.ufcstats.com/<kind>-details/<id>", which is how the page's own id is found.
-Chrome and Edge write that line; if a browser leaves it out the page is refused with a message saying so.
+Chrome and Edge write that line when you save with "Webpage, Complete"; "Webpage, HTML only" leaves it out, and so do some other browsers. A page without it is refused with a message saying so.
 """
 from __future__ import annotations
 
@@ -106,7 +106,7 @@ def page_id(html: str) -> tuple[str, str]:
     """('event' | 'fight' | 'fighter', the 16-character id) of a saved page, from its 'saved from' comment."""
     m = SAVED_FROM.search(html[:4000])
     if not m:
-        raise PageError("no 'saved from url' line at the top (some browsers leave it out; save with Chrome or Edge as 'Webpage, HTML only')")
+        raise PageError("no 'saved from url' line at the top: save the page again with Ctrl+S in Chrome or Edge, choosing 'Save as type: Webpage, Complete' ('HTML only' leaves the line out)")
     m2 = ID_RE.search(m.group(1))
     if not m2:
         raise PageError(f"saved from {m.group(1)}, which is not an event, fight or fighter page")

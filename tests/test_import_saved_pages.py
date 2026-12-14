@@ -211,7 +211,7 @@ def test_a_saved_page_says_what_it_is_and_wrong_kinds_are_refused():
     assert sp.page_id(fighter_html(A[0], A[1])) == ("fighter", A[0])
     with pytest.raises(sp.PageError, match="this is a event page, not a fight page"):
         sp.parse_fight(card())
-    with pytest.raises(sp.PageError, match="saved from url"):
+    with pytest.raises(sp.PageError, match="Webpage, Complete.*HTML only"):                     # Chrome's "HTML only" save leaves the line out
         sp.page_id(event_html(EID, ENAME, "December 05, 2026", "x", [], comment_line=False))
     with pytest.raises(sp.PageError, match="not an event, fight or fighter page"):
         sp.page_id("<!-- saved from url=(0040)https://www.ufcstats.com/statistics/events -->")
@@ -320,13 +320,13 @@ def test_a_complete_card_builds_the_rows_the_old_loader_wrote():
     assert f1 == {"fight_url": f"http://ufcstats.com/fight-details/{F1}", "event_date": date(2026, 12, 5), "event_name": ENAME, "weight_class": "Middleweight",
                   "title_fight": True, "num_rounds": 5.0, "result": "Decision - Unanimous", "finish_round": 5, "finish_time": "5:00"}
     assert isinstance(f1["num_rounds"], float) and frows[1]["title_fight"] is False
-    b_row, a_row = ffrows[0], ffrows[1]                                                         # side 1 is whoever the fight page lists first
-    assert (b_row["fighter_name"], b_row["side"], b_row["won"]) == ("Bravo Two", 1, 0)
-    assert (a_row["fighter_name"], a_row["side"], a_row["won"]) == ("Alpha One", 2, 1)
+    a_row, b_row = ffrows[0], ffrows[1]                                                         # side 1 is the winner (as in the stored data), whatever order the fight page lists them
+    assert (a_row["fighter_name"], a_row["side"], a_row["won"]) == ("Alpha One", 1, 1)
+    assert (b_row["fighter_name"], b_row["side"], b_row["won"]) == ("Bravo Two", 2, 0)
     assert b_row["sig_absorbed"] == a_row["sig_land"] and a_row["sig_absorbed"] == b_row["sig_land"]  # what you absorb is what the other landed
     assert (b_row["opp_td_land"], b_row["opp_td_att"]) == (a_row["td_land"], a_row["td_att"]) == (1, 2)
     assert a_row["fighter_url"] == f"http://ufcstats.com/fighter-details/{A[0]}" and a_row["height_cm"] == 180.0   # known fighter: stored URL and bio
-    delta = ffrows[3]
+    delta = ffrows[3]                                                                           # Charlie (winner) is row 2, Delta (loser) row 3
     assert (delta["fighter_name"], delta["height_cm"], delta["reach_cm"], delta["stance"], delta["dob"]) == ("Delta Four", 177.8, 182.88, "Southpaw", date(1995, 3, 3))
     assert delta["fighter_url"] == f"http://ufcstats.com/fighter-details/{D[0]}"                # a new fighter gets a URL in the database's style
     assert [r["side"] for r in ffrows] == [1, 2, 1, 2] and sum(r["won"] for r in ffrows) == 2
@@ -513,7 +513,7 @@ def test_end_to_end_a_dry_run_writes_nothing_and_the_real_run_writes_the_rows_on
             r = c.execute(sa.text("SELECT * FROM fights WHERE fight_url LIKE :u"), {"u": f"%{F1}"}).mappings().one()
             assert (r["event_date"], r["title_fight"], r["num_rounds"], r["result"], r["finish_round"], r["finish_time"]) == (date(2026, 12, 5), True, 5.0, "Decision - Unanimous", 5, "5:00")
             a = c.execute(sa.text("SELECT * FROM fighter_fights WHERE fight_url LIKE :u AND fighter_name = 'Alpha One'"), {"u": f"%{F1}"}).mappings().one()
-            assert (a["side"], a["won"], a["td_land"], a["td_att"], a["ctrl_sec"], a["height_cm"], a["dob"]) == (2, 1, 1, 2, 30, 180.0, date(1990, 1, 2))
+            assert (a["side"], a["won"], a["td_land"], a["td_att"], a["ctrl_sec"], a["height_cm"], a["dob"]) == (1, 1, 1, 2, 30, 180.0, date(1990, 1, 2))
             d = c.execute(sa.text("SELECT * FROM fighter_fights WHERE fighter_name = 'Delta Four'")).mappings().one()
             assert (d["height_cm"], d["stance"], d["dob"], d["fighter_url"]) == (177.8, "Southpaw", date(1995, 3, 3), f"http://ufcstats.com/fighter-details/{D[0]}")
         assert imp.main(["--dir", str(tmp_path)], engine=eng, today=TODAY) == 0                  # a second run: nothing new, no duplicates
@@ -569,5 +569,16 @@ def test_the_command_stops_for_a_missing_folder_a_folder_without_an_event_page_a
 
 def test_the_runbook_explains_the_hand_saved_pages_route_and_its_limits():
     text = (ROOT / "docs" / "RUNBOOK.md").read_text(encoding="utf-8")
-    for phrase in ("pages you saved yourself", "import_saved_pages.py", "saved_pages/", ".gitignore", "whole or not at all", "Terms of Use", "never commit the saved pages"):
+    for phrase in ("pages you saved yourself", "import_saved_pages.py", "saved_pages/", ".gitignore", "whole or not at all", "Terms of Use", "never commit the saved pages", "Webpage, Complete", "side 1 is the winner"):
         assert phrase in text, phrase
+
+
+def test_the_winner_is_side_one_even_when_the_fight_page_lists_the_loser_first():
+    f = sp.parse_fight(fight_one())
+    assert [x["status"] for x in f["persons"]] == ["L", "W"]                                    # the page lists the loser first
+    ev = sp.parse_event(card())
+    _, rows = imp.build_rows(ev["bouts"][0], f, ev, db_view(), {})
+    assert [(r["fighter_name"], r["side"], r["won"]) for r in rows] == [("Alpha One", 1, 1), ("Bravo Two", 2, 0)]
+    f2 = sp.parse_fight(fight_one(persons=[(A[0], A[1], "W"), (B[0], B[1], "L")]))             # and when it lists the winner first
+    _, rows2 = imp.build_rows(ev["bouts"][0], f2, ev, db_view(), {})
+    assert [(r["fighter_name"], r["side"]) for r in rows2] == [("Alpha One", 1), ("Bravo Two", 2)]
