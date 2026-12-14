@@ -344,15 +344,19 @@ def run_grade(engine, table: str = "upcoming_distance_v1") -> int:
     fights = pd.read_sql(sa.text("""SELECT f.fight_url, f.event_date, f.result, ff.fighter_url, ff.fighter_name
                                     FROM fights f JOIN fighter_fights ff ON ff.fight_url = f.fight_url"""), engine)
     fights["event_date"] = pd.to_datetime(fights.event_date)
+    import provisional                          # results read from Wikipedia while the dataset is unavailable (never touches `fights`)
+    with engine.connect() as c0:
+        prov, void = provisional.extra_rows(c0), provisional.void_ids(c0)
     now = datetime.now(timezone.utc)
     graded = missing = waiting = 0
     for r in pend.itertuples():
         d = pd.Timestamp(r.event_date)
-        win = fights[(fights.event_date >= d - pd.Timedelta(days=1)) & (fights.event_date <= d + pd.Timedelta(days=1))]
+        win_real = fights[(fights.event_date >= d - pd.Timedelta(days=1)) & (fights.event_date <= d + pd.Timedelta(days=1))]
+        win = pd.concat([win_real, prov[(prov.event_date >= d - pd.Timedelta(days=1)) & (prov.event_date <= d + pd.Timedelta(days=1))][win_real.columns.intersection(prov.columns)]]) if len(prov) else win_real
         fu = match_fight(win, r.fighter_a_url, r.fighter_b_url, r.fighter_a, r.fighter_b)
         with engine.begin() as conn:
             if fu is None:
-                if len(win):                    # the dataset has that night but this bout is not in it: it did not happen
+                if len(win_real) or r.bout_id in void:     # the dataset has that night but this bout is not in it (or Wikipedia says draw / no contest): it did not happen
                     conn.execute(sa.text(f"UPDATE {table} SET status = 'no_result', graded_at = :t WHERE bout_id = :b"), {"t": now, "b": r.bout_id})
                     missing += 1
                 else:

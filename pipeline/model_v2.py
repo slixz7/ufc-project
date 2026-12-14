@@ -681,10 +681,13 @@ def cmd_grade(args) -> int:
         fights = pd.read_sql(sa.text("""SELECT f.fight_url, f.event_date, ff.fighter_url, ff.fighter_name, ff.won
                                         FROM fights f JOIN fighter_fights ff USING (fight_url)"""), conn)
         fights["event_date"] = pd.to_datetime(fights.event_date)
+        import provisional                                       # results read from Wikipedia while the dataset is unavailable (never touches `fights`)
+        prov, void = provisional.extra_rows(conn), provisional.void_ids(conn)
         graded = noresult = pending = right = 0
         for r in pend.itertuples():
             d = pd.Timestamp(r.event_date)
-            win = fights[(fights.event_date >= d - pd.Timedelta(days=1)) & (fights.event_date <= d + pd.Timedelta(days=1))]
+            win_real = fights[(fights.event_date >= d - pd.Timedelta(days=1)) & (fights.event_date <= d + pd.Timedelta(days=1))]
+            win = pd.concat([win_real, prov[(prov.event_date >= d - pd.Timedelta(days=1)) & (prov.event_date <= d + pd.Timedelta(days=1))][win_real.columns.intersection(prov.columns)]]) if len(prov) else win_real
             winner_is_a = None
             known_a, known_b = not str(r.fighter_a_url).startswith("new:"), not str(r.fighter_b_url).startswith("new:")
             for url, is_a in ((r.fighter_a_url, True), (r.fighter_b_url, False)):
@@ -703,7 +706,7 @@ def cmd_grade(args) -> int:
                         winner_is_a = bool(names[ma[0]] == 1)
                         break
             if winner_is_a is None:
-                if len(win):
+                if len(win_real) or r.bout_id in void:       # only the real dataset can say "that night is in but this bout is not"; Wikipedia can say draw / no contest
                     conn.execute(sa.text("UPDATE upcoming_picks_v2 SET status = 'no_result', graded_at = now() WHERE bout_id = :b"), {"b": r.bout_id})
                     noresult += 1
                 else:

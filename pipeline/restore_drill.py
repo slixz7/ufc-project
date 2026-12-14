@@ -79,6 +79,7 @@ SCHEMA_STEPS = [
     ("the reasons tables", "created by model_v2.py explain", _reasons),
     ("the friends' game tables", "game_admin.py setup", _call("game_db", "ensure_tables")),
     ("how played bouts ended", "bout_results.py", _call("bout_results", "ensure_table")),
+    ("results read from Wikipedia while the dataset was unavailable", "provisional.py", _call("provisional", "ensure_table")),
     ("the Discord posting log", "the daily job", _call("digest", "ensure")),
     ("the odds history and event start times", "the daily job's first real run", lambda e: [_call("auto_odds", "ensure_snapshot_tables")(e), _call("auto_odds", "ensure_event_starts")(e)]),
 ]

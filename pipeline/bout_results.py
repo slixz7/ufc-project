@@ -75,16 +75,20 @@ def run_record(engine, today: date) -> int:
     fights = pd.read_sql(sa.text("""SELECT f.fight_url, f.event_date, f.result, f.finish_round, ff.fighter_url, ff.fighter_name, ff.won
                                     FROM fights f JOIN fighter_fights ff ON ff.fight_url = f.fight_url"""), engine)
     fights["event_date"] = pd.to_datetime(fights.event_date)
+    import provisional                         # results read from Wikipedia while the dataset is unavailable (never touches `fights`)
+    with engine.connect() as c0:
+        prov, void = provisional.extra_rows(c0), provisional.void_ids(c0)
     rows, waiting = [], 0
     now = datetime.now(timezone.utc)
     for b in pend.itertuples():
         d = pd.Timestamp(b.event_date)
-        win = fights[(fights.event_date >= d - pd.Timedelta(days=1)) & (fights.event_date <= d + pd.Timedelta(days=1))]
+        win_real = fights[(fights.event_date >= d - pd.Timedelta(days=1)) & (fights.event_date <= d + pd.Timedelta(days=1))]
+        win = pd.concat([win_real, prov[(prov.event_date >= d - pd.Timedelta(days=1)) & (prov.event_date <= d + pd.Timedelta(days=1))][win_real.columns.intersection(prov.columns)]]) if len(prov) else win_real
         fu = model_distance.match_fight(win, b.fighter_a_url, b.fighter_b_url, b.fighter_a_name, b.fighter_b_name)
         base = {"bout_id": b.bout_id, "event_date": d.date(), "winner_side": None, "method": "VOID", "finish_round": None, "went_distance": None,
                 "result_raw": None, "recorded_at": now}
         if fu is None:
-            if len(win):                       # the dataset has that night but not this bout: it did not happen
+            if len(win_real) or b.bout_id in void:       # the dataset has that night but not this bout (or Wikipedia says draw / no contest): it did not happen
                 rows.append(base)
             else:
                 waiting += 1                   # the dataset does not have that night yet
