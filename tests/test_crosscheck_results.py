@@ -6,7 +6,6 @@ import os
 import sys
 import uuid
 from contextlib import contextmanager
-from datetime import date
 from pathlib import Path
 
 import pandas as pd
