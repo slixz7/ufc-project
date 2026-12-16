@@ -41,6 +41,13 @@ def _t(el) -> str:
     return " ".join(el.get_text(" ", strip=True).split()) if el is not None else ""
 
 
+def _flag_text(td) -> str:
+    """The result flag of an event row, lower-cased. A win shows one flag (the first-listed fighter's); a draw or a no contest shows
+    the same flag once per fighter, so identical repeats count as one. Two different flags are refused."""
+    words = [_t(el).lower() for el in td.select(".b-flag__text")] or [_t(td).lower()]
+    return words[0] if len(set(words)) == 1 else " ".join(words)
+
+
 def _int(s: str) -> int:
     s = s.strip()
     if re.fullmatch(r"\d+", s):
@@ -158,7 +165,7 @@ def parse_event(html: str) -> dict:
         m = ID_RE.search(tr.get("data-href", "")) or ID_RE.search(" ".join(a.get("href", "") for a in tds[0].find_all("a")))
         if not m or m.group(1) != "fight":
             raise PageError("an event row has no fight link")
-        flag_text = _t(tds[0]).lower()
+        flag_text = _flag_text(tds[0])
         if flag_text not in FLAGS:
             raise PageError(f"unknown result flag {flag_text!r} on the event page (expected Win, Draw or NC for the first-listed fighter)")
         wc_cell = tds[6]

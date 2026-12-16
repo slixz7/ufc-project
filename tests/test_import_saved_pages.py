@@ -49,10 +49,11 @@ def names(f1, f2) -> str:
     return f'<td class="b-fight-details__table-col l-page_align_left">{p(link("fighter", *f1))}{p(link("fighter", *f2))}</td>'
 
 
-def event_row(fight_id, flag, f1, f2, weight="Middleweight", belt=False, method="U-DEC", rnd=3, time="5:00"):
+def event_row(fight_id, flag, f1, f2, weight="Middleweight", belt=False, method="U-DEC", rnd=3, time="5:00", flags=1):
     img = '<img src="./e_files/belt.667745c3d6ce.png" alt="Title fight" class="b-list__icon">' if belt else ""
-    flag_td = (f'<td class="b-fight-details__table-col"><p class="b-fight-details__table-text"><a href="https://www.ufcstats.com/fight-details/{fight_id}" '
-               f'class="b-flag"><i class="b-flag__inner"><i class="b-flag__text">{flag}<i class="b-flag__corner"></i></i></i></a></p></td>')
+    one = (f'<p class="b-fight-details__table-text"><a href="https://www.ufcstats.com/fight-details/{fight_id}" '
+           f'class="b-flag"><i class="b-flag__inner"><i class="b-flag__text">{flag}<i class="b-flag__corner"></i></i></i></a></p>')
+    flag_td = '<td class="b-fight-details__table-col">' + one * flags + "</td>"      # a draw or no contest shows the flag once per fighter
     cells = [flag_td, names(f1, f2), pair(0, 0), pair(10, 5), pair(0, 1), pair(0, 0), f'<td>{p(weight + "<br>" + img)}</td>',
              f"<td>{p(method)}</td>", f"<td>{p(rnd)}</td>", f"<td>{p(time)}</td>"]
     return f'<tr class="b-fight-details__table-row row-clickable" data-href="/fight-details/{fight_id}">' + "".join(cells) + "</tr>"
@@ -235,6 +236,13 @@ def test_an_event_page_with_an_unknown_flag_or_the_wrong_number_of_columns_is_re
         sp.parse_event(broken)
 
 
+def test_a_draw_or_no_contest_shows_its_flag_once_per_fighter_and_still_reads_as_one_flag():
+    ev = sp.parse_event(card([event_row(F1, "NC", A, B, method="CNC", flags=2), event_row(F2, "Draw", C, D, method="S-DEC", flags=2)]))
+    assert [b["flag"] for b in ev["bouts"]] == ["nc", "draw"]
+    with pytest.raises(sp.PageError, match="unknown result flag"):                      # two different flags in one cell is not guessed at
+        sp.parse_event(card([event_row(F1, "Win", A, B).replace("</td>", event_row(F1, "Loss", A, B).split("</td>")[0].split("<td")[1].split(">", 1)[1] + "</td>", 1)]))
+
+
 def test_weight_class_text_is_cleaned_and_a_title_bout_noticed():
     assert sp.clean_weight_class("UFC Lightweight Title Bout") == ("Lightweight", True)
     assert sp.clean_weight_class("Middleweight Bout") == ("Middleweight", False)
@@ -377,7 +385,7 @@ def test_pages_that_disagree_with_each_other_block_the_event():
 
 
 def test_draws_and_no_contests_get_no_rows_and_do_not_block_the_card():
-    rows = [event_row(F1, "Win", A, B, rnd=5, time="5:00"), event_row(F3, "NC", E, F, method="NC")]
+    rows = [event_row(F1, "Win", A, B, rnd=5, time="5:00"), event_row(F3, "NC", E, F, method="CNC", flags=2)]
     pages = pages_of(card(rows), fight_one())
     (pl,) = imp.plan(pages, db_view(), TODAY)
     assert pl["status"] == "ready" and pl["new"] == 1 and pl["no_winner"] == ["Echo Five vs Foxtrot Six"]
